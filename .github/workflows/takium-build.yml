@@ -8,23 +8,58 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: build-source
     steps:
       - uses: actions/checkout@v4
+      - name: Extract Takium source
+        working-directory: .
+        run: |
+          mkdir -p build-source
+          if [[ -f Takium-source.zip ]]; then
+            unzip -q Takium-source.zip -d build-source
+          else
+            git archive HEAD | tar -x -C build-source
+          fi
+          test -f build-source/app/build.gradle
+          test -f build-source/core/build.gradle
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Install SDK packages
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          if [[ -f tools/test-native.sh ]]; then
+            sdkmanager 'ndk;27.2.12479018' 'cmake;3.22.1'
+          fi
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Native SHA parity on Linux
+        if: ${{ hashFiles('build-source/tools/test-native.sh') != '' }}
+        run: bash tools/test-native.sh
       - name: Core checks
-        run: gradle --no-daemon :core:selfTest :app:lintDebug
+        run: |
+          gradle --no-daemon :core:selfTest :app:lintDebug
+          if [[ -f tools/test-native.sh ]]; then gradle --no-daemon :core:miningTest; fi
       - name: Build Android and desktop
         run: gradle --no-daemon :app:assembleDebug :core:installDist
+      - name: Verify Android minimum API and native ABIs
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          MIN_SDK=$(sed -n 's/.*minSdk \([0-9]*\).*/\1/p' app/build.gradle)
+          test -n "$MIN_SDK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -Fx "sdkVersion:'$MIN_SDK'"
+          if [[ -f tools/test-native.sh ]]; then
+            test "$MIN_SDK" = 31
+            for ABI in arm64-v8a armeabi-v7a x86_64; do unzip -l "$APK" | grep -F "lib/$ABI/libtakimine.so"; done
+          fi
       - name: Prepare signing (optional)
         env:
           TKM_KEYSTORE_B64: ${{ secrets.TKM_KEYSTORE_B64 }}
@@ -51,8 +86,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Takium-build
-          path: dist/
+          path: build-source/dist/
           if-no-files-found: error
       - name: Remove temporary signing key
         if: always()
+        working-directory: .
         run: rm -f "$RUNNER_TEMP/takium.jks"
