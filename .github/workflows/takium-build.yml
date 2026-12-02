@@ -46,22 +46,10 @@ jobs:
         run: bash tools/test-native.sh
       - name: Core checks
         run: |
-          gradle --no-daemon :core:selfTest :core:networkTest
+          gradle --no-daemon :core:selfTest :core:networkTest :core:workTest :core:storageUiTest :core:walletSecurityTest :core:feeConsensusTest
           gradle --no-daemon :app:lintDebug --stacktrace
           if [[ -f tools/test-native.sh ]]; then gradle --no-daemon :core:miningTest; fi
-      - name: Build Android and desktop
-        run: gradle --no-daemon :app:assembleDebug :core:installDist
-      - name: Verify Android minimum API and native ABIs
-        run: |
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          MIN_SDK=$(sed -n 's/.*minSdk \([0-9]*\).*/\1/p' app/build.gradle)
-          test -n "$MIN_SDK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -Fx "sdkVersion:'$MIN_SDK'"
-          if [[ -f tools/test-native.sh ]]; then
-            test "$MIN_SDK" = 31
-            for ABI in arm64-v8a armeabi-v7a x86_64; do unzip -l "$APK" | grep -F "lib/$ABI/libtakimine.so"; done
-          fi
-      - name: Prepare signing (optional)
+      - name: Build exactly one APK
         env:
           TKM_KEYSTORE_B64: ${{ secrets.TKM_KEYSTORE_B64 }}
           TKM_STORE_PASSWORD: ${{ secrets.TKM_STORE_PASSWORD }}
@@ -69,20 +57,36 @@ jobs:
           TKM_KEY_PASSWORD: ${{ secrets.TKM_KEY_PASSWORD }}
         shell: bash
         run: |
-          if [[ -z "$TKM_KEYSTORE_B64" ]]; then echo 'No release signing secrets: debug APK only'; exit 0; fi
-          : "${TKM_STORE_PASSWORD:?Missing TKM_STORE_PASSWORD}" "${TKM_KEY_ALIAS:?Missing TKM_KEY_ALIAS}" "${TKM_KEY_PASSWORD:?Missing TKM_KEY_PASSWORD}"
-          umask 077
-          printf '%s' "$TKM_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/takium.jks"
-          echo "TKM_KEYSTORE_PATH=$RUNNER_TEMP/takium.jks" >> "$GITHUB_ENV"
-          TKM_KEYSTORE_PATH="$RUNNER_TEMP/takium.jks" gradle --no-daemon :app:assembleRelease
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
+          if [[ -n "$TKM_KEYSTORE_B64$TKM_STORE_PASSWORD$TKM_KEY_ALIAS$TKM_KEY_PASSWORD" ]]; then
+            : "${TKM_KEYSTORE_B64:?Missing TKM_KEYSTORE_B64}" "${TKM_STORE_PASSWORD:?Missing TKM_STORE_PASSWORD}" "${TKM_KEY_ALIAS:?Missing TKM_KEY_ALIAS}" "${TKM_KEY_PASSWORD:?Missing TKM_KEY_PASSWORD}"
+            umask 077
+            printf '%s' "$TKM_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/takium.jks"
+            TKM_KEYSTORE_PATH="$RUNNER_TEMP/takium.jks" gradle --no-daemon :app:assembleRelease
+            echo 'APK_PATH=app/build/outputs/apk/release/app-release.apk' >> "$GITHUB_ENV"
+            echo 'APK_KIND=release' >> "$GITHUB_ENV"
+          else
+            echo '::warning::No signing secrets; debug APK only. Not suitable for persistent updates.'
+            gradle --no-daemon :app:assembleDebug
+            echo 'APK_PATH=app/build/outputs/apk/debug/app-debug.apk' >> "$GITHUB_ENV"
+            echo 'APK_KIND=debug' >> "$GITHUB_ENV"
+          fi
+      - name: Verify selected APK
+        run: |
+          test -f "$APK_PATH"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK_PATH"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK_PATH" | grep -Fx "sdkVersion:'31'"
+          for ABI in arm64-v8a armeabi-v7a x86_64; do unzip -l "$APK_PATH" | grep -F "lib/$ABI/libtakimine.so"; done
       - name: Package outputs
         run: |
           mkdir -p dist
           VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/Takium-${VERSION}-debug.apk"
-          if [[ -f app/build/outputs/apk/release/app-release.apk ]]; then cp app/build/outputs/apk/release/app-release.apk "dist/Takium-${VERSION}.apk"; fi
-          tar -czf dist/Takium-desktop.tar.gz -C core/build/install core
+          test -n "$VERSION"
+          if [[ "$APK_KIND" = release ]]; then
+            cp "$APK_PATH" "dist/Takium-${VERSION}.apk"
+          else
+            cp "$APK_PATH" "dist/Takium-${VERSION}-debug.apk"
+          fi
+          test "$(find dist -maxdepth 1 -name '*.apk' | wc -l)" -eq 1
           (cd dist && sha256sum * > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
