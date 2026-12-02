@@ -44,10 +44,19 @@ jobs:
       - name: Native SHA parity on Linux
         if: ${{ hashFiles('build-source/tools/test-native.sh') != '' }}
         run: bash tools/test-native.sh
-      - name: Core checks
+      - name: GLES compute shader parity (Mesa software)
         run: |
-          gradle --no-daemon :core:selfTest :core:networkTest :core:workTest :core:storageUiTest :core:walletSecurityTest :core:feeConsensusTest :core:securityPerformanceTest :core:networkDifficultyTest :core:sessionNetworkTest
-          gradle --no-daemon :app:lintDebug --stacktrace
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri python3-cryptography nginx openssl
+          python3 tools/test-gles-host.py
+      - name: Core checks
+        env:
+          TAKIUM_TEST_PYTHON: /usr/bin/python3
+        run: |
+          python3 tools/daa-vectors.py --check
+          python3 tools/test-payment-request.py
+          gradle --no-daemon :core:selfTest :core:networkTest :core:workTest :core:storageUiTest :core:walletSecurityTest :core:feeConsensusTest :core:securityPerformanceTest :core:networkDifficultyTest :core:sessionNetworkTest :core:peerAuthTest :core:feeSelectionParityTest :core:routingRelayTest :core:securePeerTest :core:miningDispatchTest :core:walletStorageUpgradeTest :core:miningFeeAuditTest :core:miningCacheTest :core:mobileRefreshTest :core:externalWalletTest :core:storageArchiveTest :core:forkMiningTest :core:chainIndexTest :core:chainstateDeltaTest :core:performanceNetworkTest :core:mobileExperienceTest :core:stateAuditTest :core:gpuNetworkValidationTest :core:nodeServiceTest :core:consensusIntegrityTest :core:deviceNetworkTest :core:economicSecurityTest :core:publicWalletTest :core:recoveryDurabilityTest :core:doubleSpendTest :core:upgradeProtectionTest :core:networkWalletSecurityTest :core:threatDefenseTest :core:decentralizedDiscoveryTest :core:miningLeaseTest :core:undoScalabilityTest :core:walletApprovalTest :core:activationReviewTest :core:publicNetworkTest :core:stateCheckpointTest :core:thermalGpuTest :core:consensusActivationTest :core:forkSpoolTest :core:nearestRoutesTest :core:nativeKernelTest :core:paymentRequestTest :core:journalRecoveryTest :core:peerScheduleTest :core:rewardAuditTest :core:miningTelemetryTest :core:storageScrubTest :core:outboundGateTest :core:undoCheckpointTest :core:seedIsolationTest :core:dynamicPeerRoutesTest :core:nodeInviteTest :core:pcMiningClientTest :core:reverseRelayTest :core:paymentReceiptTest
+          gradle --no-daemon :app:lintDebug :app:assembleDebugAndroidTest --stacktrace
           if [[ -f tools/test-native.sh ]]; then gradle --no-daemon :core:miningTest; fi
       - name: Build exactly one APK
         env:
