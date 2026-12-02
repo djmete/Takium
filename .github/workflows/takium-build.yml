@@ -1,0 +1,58 @@
+name: Takium Android
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install SDK packages
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Core checks
+        run: gradle --no-daemon :core:selfTest :app:lintDebug
+      - name: Build Android and desktop
+        run: gradle --no-daemon :app:assembleDebug :core:installDist
+      - name: Prepare signing (optional)
+        env:
+          TKM_KEYSTORE_B64: ${{ secrets.TKM_KEYSTORE_B64 }}
+          TKM_STORE_PASSWORD: ${{ secrets.TKM_STORE_PASSWORD }}
+          TKM_KEY_ALIAS: ${{ secrets.TKM_KEY_ALIAS }}
+          TKM_KEY_PASSWORD: ${{ secrets.TKM_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          if [[ -z "$TKM_KEYSTORE_B64" ]]; then echo 'No release signing secrets: debug APK only'; exit 0; fi
+          : "${TKM_STORE_PASSWORD:?Missing TKM_STORE_PASSWORD}" "${TKM_KEY_ALIAS:?Missing TKM_KEY_ALIAS}" "${TKM_KEY_PASSWORD:?Missing TKM_KEY_PASSWORD}"
+          umask 077
+          printf '%s' "$TKM_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/takium.jks"
+          echo "TKM_KEYSTORE_PATH=$RUNNER_TEMP/takium.jks" >> "$GITHUB_ENV"
+          TKM_KEYSTORE_PATH="$RUNNER_TEMP/takium.jks" gradle --no-daemon :app:assembleRelease
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/release/app-release.apk
+      - name: Package outputs
+        run: |
+          mkdir -p dist
+          VERSION=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" app/build.gradle)
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/Takium-${VERSION}-debug.apk"
+          if [[ -f app/build/outputs/apk/release/app-release.apk ]]; then cp app/build/outputs/apk/release/app-release.apk "dist/Takium-${VERSION}.apk"; fi
+          tar -czf dist/Takium-desktop.tar.gz -C core/build/install core
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Takium-build
+          path: dist/
+          if-no-files-found: error
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/takium.jks"
