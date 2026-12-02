@@ -46,7 +46,8 @@ jobs:
         run: bash tools/test-native.sh
       - name: Core checks
         run: |
-          gradle --no-daemon :core:selfTest :app:lintDebug
+          gradle --no-daemon :core:selfTest :core:networkTest
+          gradle --no-daemon :app:lintDebug --stacktrace
           if [[ -f tools/test-native.sh ]]; then gradle --no-daemon :core:miningTest; fi
       - name: Build Android and desktop
         run: gradle --no-daemon :app:assembleDebug :core:installDist
@@ -88,6 +89,16 @@ jobs:
           name: Takium-build
           path: build-source/dist/
           if-no-files-found: error
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Takium-build-diagnostics
+          path: |
+            build-source/app/build/reports/
+            build-source/app/build/intermediates/lint_intermediate_text_report/
+            build-source/core/build/reports/
+          if-no-files-found: warn
       - name: Remove temporary signing key
         if: always()
         working-directory: .
