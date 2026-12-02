@@ -46,7 +46,7 @@ jobs:
         run: bash tools/test-native.sh
       - name: Core checks
         run: |
-          gradle --no-daemon :core:selfTest :core:networkTest :core:workTest :core:storageUiTest :core:walletSecurityTest :core:feeConsensusTest
+          gradle --no-daemon :core:selfTest :core:networkTest :core:workTest :core:storageUiTest :core:walletSecurityTest :core:feeConsensusTest :core:securityPerformanceTest :core:networkDifficultyTest :core:sessionNetworkTest
           gradle --no-daemon :app:lintDebug --stacktrace
           if [[ -f tools/test-native.sh ]]; then gradle --no-daemon :core:miningTest; fi
       - name: Build exactly one APK
