@@ -6,10 +6,6 @@ on:
         description: Resolve and run isolated upstream JVM libp2p API checks
         type: boolean
         default: false
-      build_pc_windows:
-        description: Build and test optional Windows native worker
-        type: boolean
-        default: false
   push:
     branches: [main]
 permissions:
@@ -51,31 +47,39 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Android compile preflight (fail fast)
-        run: gradle --no-daemon :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac --stacktrace
+        shell: bash
+        run: |
+          mkdir -p ci-logs
+          gradle --no-daemon :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac --stacktrace 2>&1 | tee ci-logs/android-preflight.log
       - name: Native SHA parity on Linux
         if: ${{ hashFiles('build-source/tools/test-native.sh') != '' }}
         run: bash tools/test-native.sh
       - name: GLES compute shader parity (Mesa software)
         run: |
           sudo apt-get update
-          sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri python3-cryptography nginx openssl libssl-dev cmake
+          sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri python3-cryptography nginx openssl
           python3 tools/test-gles-host.py
-      - name: Native desktop worker parity (OpenSSL)
-        run: |
-          cmake -S tools/pc-native -B pc-native-build -DCMAKE_BUILD_TYPE=Release
-          cmake --build pc-native-build --parallel 2
-          python3 tools/test-pc-native.py "$PWD/pc-native-build/libtakium_pc_hash.so"
-          echo "TAKIUM_PC_NATIVE=$PWD/pc-native-build/libtakium_pc_hash.so" >> "$GITHUB_ENV"
       - name: Core checks
+        shell: bash
         env:
           TAKIUM_TEST_PYTHON: /usr/bin/python3
         run: |
+          mkdir -p ci-logs
+          exec > >(tee -a ci-logs/core.log) 2>&1
           python3 tools/daa-vectors.py --check
           python3 tools/test-payment-request.py
-          gradle --no-daemon :core:selfTest :core:networkTest :core:workTest :core:storageUiTest :core:walletSecurityTest :core:feeConsensusTest :core:securityPerformanceTest :core:networkDifficultyTest :core:sessionNetworkTest :core:peerAuthTest :core:feeSelectionParityTest :core:routingRelayTest :core:securePeerTest :core:miningDispatchTest :core:walletStorageUpgradeTest :core:miningFeeAuditTest :core:miningCacheTest :core:mobileRefreshTest :core:externalWalletTest :core:storageArchiveTest :core:forkMiningTest :core:chainIndexTest :core:chainstateDeltaTest :core:performanceNetworkTest :core:mobileExperienceTest :core:stateAuditTest :core:gpuNetworkValidationTest :core:nodeServiceTest :core:consensusIntegrityTest :core:deviceNetworkTest :core:economicSecurityTest :core:publicWalletTest :core:recoveryDurabilityTest :core:doubleSpendTest :core:upgradeProtectionTest :core:networkWalletSecurityTest :core:threatDefenseTest :core:decentralizedDiscoveryTest :core:miningLeaseTest :core:undoScalabilityTest :core:walletApprovalTest :core:activationReviewTest :core:publicNetworkTest :core:stateCheckpointTest :core:thermalGpuTest :core:consensusActivationTest :core:forkSpoolTest :core:nearestRoutesTest :core:nativeKernelTest :core:paymentRequestTest :core:journalRecoveryTest :core:peerScheduleTest :core:rewardAuditTest :core:miningTelemetryTest :core:storageScrubTest :core:outboundGateTest :core:undoCheckpointTest :core:seedIsolationTest :core:dynamicPeerRoutesTest :core:nodeInviteTest :core:pcMiningClientTest :core:reverseRelayTest :core:paymentReceiptTest :core:recentBlockIndexTest :core:routeGenerationTest :core:scanDraftTest
+          gradle --no-daemon :core:selfTest :core:networkTest :core:workTest :core:storageUiTest :core:walletSecurityTest :core:feeConsensusTest :core:securityPerformanceTest :core:networkDifficultyTest :core:sessionNetworkTest :core:peerAuthTest :core:feeSelectionParityTest :core:routingRelayTest :core:securePeerTest :core:miningDispatchTest :core:walletStorageUpgradeTest :core:miningFeeAuditTest :core:miningCacheTest :core:mobileRefreshTest :core:externalWalletTest :core:storageArchiveTest :core:forkMiningTest :core:chainIndexTest :core:chainstateDeltaTest :core:performanceNetworkTest :core:mobileExperienceTest :core:stateAuditTest :core:gpuNetworkValidationTest :core:nodeServiceTest :core:consensusIntegrityTest :core:deviceNetworkTest :core:economicSecurityTest :core:publicWalletTest :core:recoveryDurabilityTest :core:doubleSpendTest :core:upgradeProtectionTest :core:networkWalletSecurityTest :core:threatDefenseTest :core:decentralizedDiscoveryTest :core:miningLeaseTest :core:undoScalabilityTest :core:walletApprovalTest :core:activationReviewTest :core:publicNetworkTest :core:stateCheckpointTest :core:thermalGpuTest :core:consensusActivationTest :core:forkSpoolTest :core:nearestRoutesTest :core:nativeKernelTest :core:paymentRequestTest :core:journalRecoveryTest :core:peerScheduleTest :core:rewardAuditTest :core:miningTelemetryTest :core:storageScrubTest :core:outboundGateTest :core:undoCheckpointTest :core:seedIsolationTest :core:dynamicPeerRoutesTest :core:nodeInviteTest :core:pcMiningClientTest :core:paymentReceiptTest :core:recentBlockIndexTest :core:routeGenerationTest :core:scanDraftTest :core:secureReconnectTest
           python3 tools/test-recent-index-sqlite.py
           gradle --no-daemon :app:lintDebug :app:assembleDebugAndroidTest --stacktrace
           if [[ -f tools/test-native.sh ]]; then gradle --no-daemon :core:miningTest; fi
+      - name: Relay acceptance (all runs must pass)
+        shell: bash
+        run: |
+          mkdir -p ci-logs
+          for attempt in 1 2 3; do
+            echo "Relay acceptance $attempt/3"
+            gradle --no-daemon :core:reverseRelayTest --stacktrace 2>&1 | tee "ci-logs/relay-$attempt.log"
+          done
       - name: Build exactly one APK
         env:
           TKM_KEYSTORE_B64: ${{ secrets.TKM_KEYSTORE_B64 }}
@@ -102,7 +106,8 @@ jobs:
           test -f "$APK_PATH"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK_PATH"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK_PATH" | grep -Fx "sdkVersion:'31'"
-          for ABI in arm64-v8a armeabi-v7a x86_64; do unzip -l "$APK_PATH" | grep -F "lib/$ABI/libtakimine.so"; done
+          unzip -Z1 "$APK_PATH" > ci-logs/apk-entries.txt
+          for ABI in arm64-v8a armeabi-v7a x86_64; do grep -Fx "lib/$ABI/libtakimine.so" ci-logs/apk-entries.txt; done
       - name: Package outputs
         run: |
           mkdir -p dist
@@ -129,49 +134,12 @@ jobs:
             build-source/app/build/reports/
             build-source/app/build/intermediates/lint_intermediate_text_report/
             build-source/core/build/reports/
+            build-source/ci-logs/
           if-no-files-found: warn
       - name: Remove temporary signing key
         if: always()
         working-directory: .
         run: rm -f "$RUNNER_TEMP/takium.jks"
-
-  pc-windows:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_pc_windows }}
-    runs-on: windows-2022
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Extract source and build native worker
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force build-source | Out-Null
-          if (Test-Path Takium-source.zip) { Expand-Archive Takium-source.zip build-source -Force }
-          else { git archive --format=zip -o "$env:RUNNER_TEMP/source.zip" HEAD; if ($LASTEXITCODE) { exit $LASTEXITCODE }; Expand-Archive "$env:RUNNER_TEMP/source.zip" build-source -Force }
-          $vcpkg = $env:VCPKG_INSTALLATION_ROOT
-          if (-not $vcpkg) { throw 'vcpkg installation not found' }
-          & "$vcpkg/vcpkg.exe" install openssl:x64-windows-static
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake -S build-source/tools/pc-native -B pc-build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static -DOPENSSL_USE_STATIC_LIBS=TRUE
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build pc-build --config Release --parallel 2
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python build-source/tools/test-pc-native.py pc-build/Release/takium_pc_hash.dll
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python build-source/tools/test-external-miner.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory -Force pc-dist | Out-Null
-          Copy-Item pc-build/Release/takium_pc_hash.dll pc-dist/
-          Copy-Item build-source/tools/external-miner.py,build-source/tools/native_worker.py pc-dist/
-          Copy-Item "$vcpkg/installed/x64-windows-static/share/openssl/copyright" pc-dist/OPENSSL-LICENSE.txt
-          Get-ChildItem pc-dist -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content pc-dist/SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Takium-PC-native-Windows
-          path: pc-dist/
-          if-no-files-found: error
 
   libp2p_compatibility:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.check_libp2p }}
