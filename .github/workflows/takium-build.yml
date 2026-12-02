@@ -8,8 +8,14 @@ on:
         default: false
   push:
     branches: [main]
+    paths:
+      - Takium-source.zip
+      - .github/workflows/takium-build.yml
 permissions:
   contents: read
+concurrency:
+  group: takium-android-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -17,19 +23,55 @@ jobs:
     defaults:
       run:
         working-directory: build-source
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - name: Extract Takium source
+      - name: Extract and verify Takium v0.18.4 source
         working-directory: .
+        shell: bash
         run: |
+          set -euo pipefail
+          test -f Takium-source.zip
+          unzip -tq Takium-source.zip
+          sha256sum Takium-source.zip
           mkdir -p build-source
-          if [[ -f Takium-source.zip ]]; then
-            unzip -q Takium-source.zip -d build-source
-          else
-            git archive HEAD | tar -x -C build-source
-          fi
-          test -f build-source/app/build.gradle
-          test -f build-source/core/build.gradle
+          unzip -q Takium-source.zip -d build-source
+          python3 - "$(git hash-object Takium-source.zip)" <<'PYTHON'
+          from pathlib import Path
+          import hashlib, sys
+          root=Path('build-source')
+          def replace(path, old, new):
+              p=root/path; s=p.read_text()
+              if s.count(old)!=1: raise SystemExit('Recovery patch mismatch: '+str(path))
+              p.write_text(s.replace(old,new))
+          if sys.argv[1]=='18514725fb66c58ccbeafc79e30bb65d5635b883':
+              print('Recovering exact known stale v0.18.2 archive; source fingerprint is mandatory.')
+              replace('app/build.gradle', "versionCode 67; versionName '0.18.2'", "versionCode 69; versionName '0.18.4'")
+              a='app/src/main/java/com/takium/MainActivity.java'
+              replace(a,' void receive(){showReceive(address,0);}', ' static void stylePublicAddress(TextView view){view.setTextIsSelectable(true);view.setGravity(Gravity.CENTER);view.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE);view.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);view.setTypeface(Typeface.MONOSPACE);view.setLineSpacing(0f,1.15f);}\n void receive(){showReceive(address,0);}')
+              replace(a,'a.setTextIsSelectable(true);a.setGravity(Gravity.CENTER);a.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);','stylePublicAddress(a);')
+              replace(a,'a.setPadding(dp(18),dp(18),dp(18),dp(18));GradientDrawable shape=bg(CARD,26)','a.setPadding(dp(20),dp(18),dp(20),dp(18));GradientDrawable shape=bg(CARD,24)')
+              replace(a,'shape.setStroke(dp(1),0xff303945)','shape.setStroke(dp(1),0xff2a3441)')
+              replace(a,'footer.setPadding(dp(6),dp(5),dp(6),dp(5))','footer.setPadding(dp(5),dp(5),dp(5),dp(5))')
+              replace(a,'h.setLetterSpacing(-0.025f)','h.setLetterSpacing(-0.015f)')
+              replace(a,'gap(body,18);}void wallet()','gap(body,16);}void wallet()')
+              t='app/src/androidTest/java/com/takium/DeviceAcceptanceTest.java'
+              replace(t,' @Test public void cpuOfflineProbe()', ' @Test public void publicAddressPresentation(){InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{android.widget.TextView v=new android.widget.TextView(context());String address=Crypto.address(Crypto.pub(BigInteger.ONE));v.setText(address);MainActivity.stylePublicAddress(v);assertEquals(address,v.getText().toString());assertTrue(v.isTextSelectable());assertEquals(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE,v.getBreakStrategy());assertEquals(android.text.Layout.HYPHENATION_FREQUENCY_NONE,v.getHyphenationFrequency());assertEquals(android.view.Gravity.CENTER,v.getGravity());});}\n @Test public void cpuOfflineProbe()')
+              replace('core/src/test/java/com/takium/core/ReverseRelayTest.java','new RelayService(tls,token,loop,cp,pp)','new RelayService(tls,token,InetAddress.getByName("0.0.0.0"),cp,pp)')
+          elif sys.argv[1]=='041806ba8a3dfbd46ce20f447429910f1e614855':
+              print('Verified original v0.18.4 archive identity.')
+          else:
+              raise SystemExit('Unknown source archive. Use the known v0.18.2 or v0.18.4 Takium-source.zip.')
+          gradle=(root/'app/build.gradle').read_text()
+          if "versionCode 69; versionName '0.18.4'" not in gradle: raise SystemExit('Wrong source version; expected v0.18.4 (69).')
+          h=hashlib.sha256()
+          for p in sorted([p for d in ('app','core') for p in (root/d).rglob('*') if p.is_file()],key=lambda p:p.relative_to(root).as_posix()):
+              h.update(p.relative_to(root).as_posix().encode()+b'\0'+hashlib.sha256(p.read_bytes()).digest())
+          print('Verified app/core SHA-256:',h.hexdigest())
+          if h.hexdigest()!='709e4b2a21d80c587813300dbe3dac7d990bed95ed49022e3d50d3821ea4ca6a': raise SystemExit('Source fingerprint mismatch; no APK will be published.')
+          PYTHON
+          # The repository workflow is authoritative; the archived copy can be older.
+          cp .github/workflows/takium-build.yml build-source/.github/workflows/takium-build.yml
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -46,19 +88,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Android compile preflight (fail fast)
+      - name: Android compile and lint preflight (fail fast)
         shell: bash
         run: |
           mkdir -p ci-logs
-          gradle --no-daemon :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac --stacktrace 2>&1 | tee ci-logs/android-preflight.log
+          set -euo pipefail
+          if [[ -f tools/test-android-release-contract.py ]]; then python3 tools/test-android-release-contract.py; fi
+          gradle --no-daemon :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac :app:lintDebug --stacktrace 2>&1 | tee ci-logs/android-preflight.log
       - name: Native SHA parity on Linux
         if: ${{ hashFiles('build-source/tools/test-native.sh') != '' }}
-        run: bash tools/test-native.sh
+        run: |
+          mkdir -p ci-logs
+          bash tools/test-native.sh 2>&1 | tee ci-logs/native.log
       - name: GLES compute shader parity (Mesa software)
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1 libegl-mesa0 libgl1-mesa-dri python3-cryptography nginx openssl
-          python3 tools/test-gles-host.py
+          mkdir -p ci-logs
+          python3 tools/test-gles-host.py 2>&1 | tee ci-logs/gles.log
       - name: Core checks
         shell: bash
         env:
@@ -70,12 +117,13 @@ jobs:
           python3 tools/test-payment-request.py
           gradle --no-daemon :core:selfTest :core:networkTest :core:workTest :core:storageUiTest :core:walletSecurityTest :core:feeConsensusTest :core:securityPerformanceTest :core:networkDifficultyTest :core:sessionNetworkTest :core:peerAuthTest :core:feeSelectionParityTest :core:routingRelayTest :core:securePeerTest :core:miningDispatchTest :core:walletStorageUpgradeTest :core:miningFeeAuditTest :core:miningCacheTest :core:mobileRefreshTest :core:externalWalletTest :core:storageArchiveTest :core:forkMiningTest :core:chainIndexTest :core:chainstateDeltaTest :core:performanceNetworkTest :core:mobileExperienceTest :core:stateAuditTest :core:gpuNetworkValidationTest :core:nodeServiceTest :core:consensusIntegrityTest :core:deviceNetworkTest :core:economicSecurityTest :core:publicWalletTest :core:recoveryDurabilityTest :core:doubleSpendTest :core:upgradeProtectionTest :core:networkWalletSecurityTest :core:threatDefenseTest :core:decentralizedDiscoveryTest :core:miningLeaseTest :core:undoScalabilityTest :core:walletApprovalTest :core:activationReviewTest :core:publicNetworkTest :core:stateCheckpointTest :core:thermalGpuTest :core:consensusActivationTest :core:forkSpoolTest :core:nearestRoutesTest :core:nativeKernelTest :core:paymentRequestTest :core:journalRecoveryTest :core:peerScheduleTest :core:rewardAuditTest :core:miningTelemetryTest :core:storageScrubTest :core:outboundGateTest :core:undoCheckpointTest :core:seedIsolationTest :core:dynamicPeerRoutesTest :core:nodeInviteTest :core:pcMiningClientTest :core:paymentReceiptTest :core:recentBlockIndexTest :core:routeGenerationTest :core:scanDraftTest :core:secureReconnectTest
           python3 tools/test-recent-index-sqlite.py
-          gradle --no-daemon :app:lintDebug :app:assembleDebugAndroidTest --stacktrace
+          gradle --no-daemon :app:assembleDebugAndroidTest --stacktrace
           if [[ -f tools/test-native.sh ]]; then gradle --no-daemon :core:miningTest; fi
       - name: Relay acceptance (all runs must pass)
         shell: bash
         run: |
           mkdir -p ci-logs
+          set -euo pipefail
           for attempt in 1 2 3; do
             echo "Relay acceptance $attempt/3"
             gradle --no-daemon :core:reverseRelayTest --stacktrace 2>&1 | tee "ci-logs/relay-$attempt.log"
@@ -105,7 +153,11 @@ jobs:
         run: |
           test -f "$APK_PATH"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK_PATH"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK_PATH" | grep -Fx "sdkVersion:'31'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK_PATH" > ci-logs/apk-badging.txt
+          if [[ -f tools/verify-apk-metadata.py ]]; then python3 tools/verify-apk-metadata.py app/build.gradle ci-logs/apk-badging.txt; fi
+          grep -E "^package: name='com\.takium' versionCode='69' versionName='0\.18\.4'([[:space:]]|$)" ci-logs/apk-badging.txt
+          grep -Fx "sdkVersion:'31'" ci-logs/apk-badging.txt
+          grep -Fx "targetSdkVersion:'35'" ci-logs/apk-badging.txt
           unzip -Z1 "$APK_PATH" > ci-logs/apk-entries.txt
           for ABI in arm64-v8a armeabi-v7a x86_64; do grep -Fx "lib/$ABI/libtakimine.so" ci-logs/apk-entries.txt; done
       - name: Package outputs
