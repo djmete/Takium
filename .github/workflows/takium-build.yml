@@ -25,7 +25,7 @@ jobs:
         working-directory: build-source
     steps:
       - uses: actions/checkout@v4
-      - name: Extract and verify Takium v0.19.62 source
+      - name: Extract and verify Takium v0.19.63 source
         working-directory: .
         shell: bash
         run: |
@@ -40,14 +40,14 @@ jobs:
           import hashlib
           root=Path('build-source')
           if (root/'.github/workflows/takium-build.yml').read_bytes()!=Path('.github/workflows/takium-build.yml').read_bytes():
-              raise SystemExit('ZIP and workflow differ. Upload both v0.19.62 files in one commit.')
-          if "versionCode 137; versionName '0.19.62'" not in (root/'app/build.gradle').read_text():
-              raise SystemExit('Wrong source version; expected 0.19.62 (137).')
+              raise SystemExit('ZIP and workflow differ. Upload both v0.19.63 files in one commit.')
+          if "versionCode 138; versionName '0.19.63'" not in (root/'app/build.gradle').read_text():
+              raise SystemExit('Wrong source version; expected 0.19.63 (138).')
           h=hashlib.sha256()
           for p in sorted([p for d in ('app','core') for p in (root/d).rglob('*') if p.is_file()],key=lambda p:p.relative_to(root).as_posix()):
               h.update(p.relative_to(root).as_posix().encode()+b'\0'+hashlib.sha256(p.read_bytes()).digest())
           print('Verified app/core SHA-256:',h.hexdigest())
-          if h.hexdigest()!='5c8395f39b017eaee82ad77ba632162f584a298926af068bc58be436ee5b22c4': raise SystemExit('Source fingerprint mismatch; no APK will be published.')
+          if h.hexdigest()!='3eab6466cfffe41eec216be42752fd4d8ff7a825a30b2fd36b37fdaf0fcf6585': raise SystemExit('Source fingerprint mismatch; no APK will be published.')
           PYTHON
       - uses: actions/setup-java@v4
         with:
@@ -72,6 +72,7 @@ jobs:
           set -euo pipefail
           python3 tools/test-wallet-rpc-response.py
           python3 tools/test-mining-ui-scope.py
+          python3 tools/test-device-acceptance-contract.py
           python3 tools/test-android-release-contract.py
           gradle --no-daemon :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac :app:lintDebug --stacktrace 2>&1 | tee ci-logs/android-preflight.log
       - name: Native SHA parity on Linux
@@ -145,7 +146,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK_PATH"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK_PATH" > ci-logs/apk-badging.txt
           python3 tools/verify-apk-metadata.py app/build.gradle ci-logs/apk-badging.txt
-          grep -E "^package: name='com\.takium' versionCode='137' versionName='0\.19\.62'([[:space:]]|$)" ci-logs/apk-badging.txt
+          grep -E "^package: name='com\.takium' versionCode='138' versionName='0\.19\.63'([[:space:]]|$)" ci-logs/apk-badging.txt
           grep -Fx "sdkVersion:'31'" ci-logs/apk-badging.txt
           grep -Fx "targetSdkVersion:'35'" ci-logs/apk-badging.txt
           unzip -Z1 "$APK_PATH" > ci-logs/apk-entries.txt
