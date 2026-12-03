@@ -25,7 +25,7 @@ jobs:
         working-directory: build-source
     steps:
       - uses: actions/checkout@v4
-      - name: Extract and verify Takium v0.19.11 source
+      - name: Extract and verify Takium v0.19.61 source
         working-directory: .
         shell: bash
         run: |
@@ -40,14 +40,14 @@ jobs:
           import hashlib
           root=Path('build-source')
           if (root/'.github/workflows/takium-build.yml').read_bytes()!=Path('.github/workflows/takium-build.yml').read_bytes():
-              raise SystemExit('ZIP and workflow differ. Upload both v0.19.11 files in one commit.')
-          if "versionCode 86; versionName '0.19.11'" not in (root/'app/build.gradle').read_text():
-              raise SystemExit('Wrong source version; expected 0.19.11 (86).')
+              raise SystemExit('ZIP and workflow differ. Upload both v0.19.61 files in one commit.')
+          if "versionCode 136; versionName '0.19.61'" not in (root/'app/build.gradle').read_text():
+              raise SystemExit('Wrong source version; expected 0.19.61 (136).')
           h=hashlib.sha256()
           for p in sorted([p for d in ('app','core') for p in (root/d).rglob('*') if p.is_file()],key=lambda p:p.relative_to(root).as_posix()):
               h.update(p.relative_to(root).as_posix().encode()+b'\0'+hashlib.sha256(p.read_bytes()).digest())
           print('Verified app/core SHA-256:',h.hexdigest())
-          if h.hexdigest()!='ba9821ff204a7de6bf294857c1e8d9345734626b3d886e1cbfa21f611a1c0289': raise SystemExit('Source fingerprint mismatch; no APK will be published.')
+          if h.hexdigest()!='ebb2035258edb6a97911806abe6b8190433df0ea888ef3b99488ea7c1ecf33fd': raise SystemExit('Source fingerprint mismatch; no APK will be published.')
           PYTHON
       - uses: actions/setup-java@v4
         with:
@@ -70,6 +70,7 @@ jobs:
         run: |
           mkdir -p ci-logs
           set -euo pipefail
+          python3 tools/test-wallet-rpc-response.py
           python3 tools/test-android-release-contract.py
           gradle --no-daemon :app:compileDebugJavaWithJavac :app:compileDebugAndroidTestJavaWithJavac :app:lintDebug --stacktrace 2>&1 | tee ci-logs/android-preflight.log
       - name: Native SHA parity on Linux
@@ -87,13 +88,20 @@ jobs:
         run: |
           mkdir -p ci-logs
           exec > >(tee -a ci-logs/core.log) 2>&1
+          gradle --no-daemon :core:rpcWriteDeadlineTest :core:liveUndoCheckpointProduction :core:liveUndoCheckpointTest :core:undoWindowDigestTest :core:journalReadbackTest :core:nodeCheckpointTest :core:nodeRecoveryTest :core:nodeArchiveTest :core:peerRelayFairnessTest :core:savedSeedsTest :core:productionDifficultyTest :core:emissionScheduleTest :core:retargetExposureTest :core:peerHostTest :core:hashrateWindowTest :core:mainnetIsolationTest :core:checkpointReadbackTest :core:journalFirstPublicationTest :core:syncBatchPolicyTest :core:nativeBackendPolicyTest :core:miningShutdownTest
+          gradle --no-daemon :core:installDist
+          python3 tools/test-pow-release-isolation.py core/build/install/core/lib
+          python3 tools/test-node-launch.py 'core/build/install/core/lib/*'
+          echo "Remaining core mining regressions use a host-only easy target fixture; shipped target was checked above."
+          python3 tools/test-mainnet-genesis.py
           python3 tools/daa-vectors.py --check
           python3 tools/test-payment-request.py
-          gradle --no-daemon :core:selfTest :core:networkTest :core:workTest :core:storageUiTest :core:walletSecurityTest :core:feeConsensusTest :core:securityPerformanceTest :core:networkDifficultyTest :core:sessionNetworkTest :core:peerAuthTest :core:feeSelectionParityTest :core:routingRelayTest :core:securePeerTest :core:miningDispatchTest :core:walletStorageUpgradeTest :core:miningFeeAuditTest :core:miningCacheTest :core:mobileRefreshTest :core:externalWalletTest :core:storageArchiveTest :core:forkMiningTest :core:chainIndexTest :core:chainstateDeltaTest :core:performanceNetworkTest :core:mobileExperienceTest :core:stateAuditTest :core:gpuNetworkValidationTest :core:nodeServiceTest :core:consensusIntegrityTest :core:deviceNetworkTest :core:economicSecurityTest :core:publicWalletTest :core:recoveryDurabilityTest :core:doubleSpendTest :core:upgradeProtectionTest :core:networkWalletSecurityTest :core:threatDefenseTest :core:decentralizedDiscoveryTest :core:miningLeaseTest :core:undoScalabilityTest :core:walletApprovalTest :core:activationReviewTest :core:publicNetworkTest :core:stateCheckpointTest :core:thermalGpuTest :core:consensusActivationTest :core:forkSpoolTest :core:nearestRoutesTest :core:nativeKernelTest :core:paymentRequestTest :core:journalRecoveryTest :core:peerScheduleTest :core:rewardAuditTest :core:miningTelemetryTest :core:storageScrubTest :core:outboundGateTest :core:undoCheckpointTest :core:seedIsolationTest :core:dynamicPeerRoutesTest :core:nodeInviteTest :core:pcMiningClientTest :core:paymentReceiptTest :core:recentBlockIndexTest :core:routeGenerationTest :core:scanDraftTest :core:secureReconnectTest :core:notificationPolicyTest :core:ledgerAuditTest :core:stateSnapshotTest :core:compactNumbersTest :core:gpuRecoveryTest :core:accountIndexTest :core:pinRotationTest :core:networkLinkStateTest :core:deviceMiningPolicyTest :core:gpuDispatchPlanTest :core:canonicalWireTest :core:peerHintFairnessTest :core:vaultEnvelopeTest :core:biometricGateTest
+          gradle --no-daemon :core:selfTest :core:networkTest :core:workTest :core:storageUiTest :core:walletSecurityTest :core:feeConsensusTest :core:securityPerformanceTest :core:networkDifficultyTest :core:sessionNetworkTest :core:peerAuthTest :core:feeSelectionParityTest :core:routingRelayTest :core:securePeerTest :core:secureSessionLifecycleTest :core:miningDispatchTest :core:walletStorageUpgradeTest :core:miningFeeAuditTest :core:miningCacheTest :core:mobileRefreshTest :core:externalWalletTest :core:storageArchiveTest :core:forkMiningTest :core:chainIndexTest :core:chainstateDeltaTest :core:performanceNetworkTest :core:mobileExperienceTest :core:stateAuditTest :core:gpuNetworkValidationTest :core:nodeServiceTest :core:consensusIntegrityTest :core:deviceNetworkTest :core:economicSecurityTest :core:publicWalletTest :core:recoveryDurabilityTest :core:doubleSpendTest :core:upgradeProtectionTest :core:networkWalletSecurityTest :core:threatDefenseTest :core:decentralizedDiscoveryTest :core:miningLeaseTest :core:miningBudgetStopTest :core:undoScalabilityTest :core:walletApprovalTest :core:activationReviewTest :core:publicNetworkTest :core:stateCheckpointTest :core:thermalGpuTest :core:consensusActivationTest :core:forkSpoolTest :core:nearestRoutesTest :core:discoveryRoundTest :core:journalTailTest :core:nativeKernelTest :core:paymentRequestTest :core:journalRecoveryTest :core:peerScheduleTest :core:rewardAuditTest :core:miningTelemetryTest :core:storageScrubTest :core:outboundGateTest :core:undoCheckpointTest :core:seedIsolationTest :core:seedCandidatesTest :core:storagePublicationTest :core:dynamicPeerRoutesTest :core:dnsLifecycleTest :core:nodeInviteTest :core:pcMiningClientTest :core:paymentReceiptTest :core:recentBlockIndexTest :core:routeGenerationTest :core:scanDraftTest :core:secureReconnectTest :core:notificationPolicyTest :core:ledgerAuditTest :core:stateSnapshotTest :core:compactNumbersTest :core:gpuRecoveryTest :core:accountIndexTest :core:accountReplayTest :core:accountRowAuditTest :core:pinRotationTest :core:networkLinkStateTest :core:deviceMiningPolicyTest :core:gpuDispatchPlanTest :core:gpuIdleRecalibrationTest :core:canonicalWireTest :core:peerHintFairnessTest :core:vaultEnvelopeTest :core:recoveryPhraseTest :core:biometricGateTest :core:transferApprovalGateTest :core:powHardwareContractTest :core:relayPairingTest :core:relayDeadlineTest
           python3 tools/test-recent-index-sqlite.py
           python3 tools/test-state-snapshot-sqlite.py
           python3 tools/test-account-index-sqlite.py
           python3 tools/test-account-index-incremental.py
+          python3 tools/test-account-index-types.py
           mkdir -p /tmp/takium-lang-ci
           javac --release 17 -encoding UTF-8 -d /tmp/takium-lang-ci app/src/main/java/com/takium/Lang.java tools/LanguageCoverageTest.java
           java -cp /tmp/takium-lang-ci com.takium.LanguageCoverageTest
@@ -135,7 +143,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK_PATH"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK_PATH" > ci-logs/apk-badging.txt
           python3 tools/verify-apk-metadata.py app/build.gradle ci-logs/apk-badging.txt
-          grep -E "^package: name='com\.takium' versionCode='86' versionName='0\.19\.11'([[:space:]]|$)" ci-logs/apk-badging.txt
+          grep -E "^package: name='com\.takium' versionCode='136' versionName='0\.19\.61'([[:space:]]|$)" ci-logs/apk-badging.txt
           grep -Fx "sdkVersion:'31'" ci-logs/apk-badging.txt
           grep -Fx "targetSdkVersion:'35'" ci-logs/apk-badging.txt
           unzip -Z1 "$APK_PATH" > ci-logs/apk-entries.txt
