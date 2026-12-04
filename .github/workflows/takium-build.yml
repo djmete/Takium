@@ -25,7 +25,7 @@ jobs:
         working-directory: build-source
     steps:
       - uses: actions/checkout@v4
-      - name: Extract and verify Takium v0.19.63 source
+      - name: Extract and verify Takium v0.19.67 source
         working-directory: .
         shell: bash
         run: |
@@ -40,14 +40,14 @@ jobs:
           import hashlib
           root=Path('build-source')
           if (root/'.github/workflows/takium-build.yml').read_bytes()!=Path('.github/workflows/takium-build.yml').read_bytes():
-              raise SystemExit('ZIP and workflow differ. Upload both v0.19.63 files in one commit.')
-          if "versionCode 138; versionName '0.19.63'" not in (root/'app/build.gradle').read_text():
-              raise SystemExit('Wrong source version; expected 0.19.63 (138).')
+              raise SystemExit('ZIP and workflow differ. Upload both v0.19.67 files in one commit.')
+          if "versionCode 142; versionName '0.19.67'" not in (root/'app/build.gradle').read_text():
+              raise SystemExit('Wrong source version; expected 0.19.67 (142).')
           h=hashlib.sha256()
           for p in sorted([p for d in ('app','core') for p in (root/d).rglob('*') if p.is_file()],key=lambda p:p.relative_to(root).as_posix()):
               h.update(p.relative_to(root).as_posix().encode()+b'\0'+hashlib.sha256(p.read_bytes()).digest())
           print('Verified app/core SHA-256:',h.hexdigest())
-          if h.hexdigest()!='3eab6466cfffe41eec216be42752fd4d8ff7a825a30b2fd36b37fdaf0fcf6585': raise SystemExit('Source fingerprint mismatch; no APK will be published.')
+          if h.hexdigest()!='5a121474f443ed4c147799025f470cacb1c08b41305aa3f510df8ef120fd7abc': raise SystemExit('Source fingerprint mismatch; no APK will be published.')
           PYTHON
       - uses: actions/setup-java@v4
         with:
@@ -91,7 +91,7 @@ jobs:
           mkdir -p ci-logs
           set -euo pipefail
           exec > >(tee -a ci-logs/core.log) 2>&1
-          gradle --no-daemon :core:nodeIdentityFileTest :core:rpcWriteDeadlineTest :core:liveUndoCheckpointProduction :core:liveUndoCheckpointTest :core:undoWindowDigestTest :core:journalReadbackTest :core:nodeCheckpointTest :core:nodeRecoveryTest :core:nodeArchiveTest :core:peerRelayFairnessTest :core:savedSeedsTest :core:productionDifficultyTest :core:emissionScheduleTest :core:retargetExposureTest :core:peerHostTest :core:hashrateWindowTest :core:mainnetIsolationTest :core:checkpointReadbackTest :core:journalFirstPublicationTest :core:syncBatchPolicyTest :core:nativeBackendPolicyTest :core:miningShutdownTest
+          gradle --no-daemon :core:threatDefenseProduction :core:nodeIdentityFileTest :core:rpcWriteDeadlineTest :core:liveUndoCheckpointProduction :core:liveUndoCheckpointTest :core:undoWindowDigestTest :core:journalReadbackTest :core:nodeCheckpointTest :core:nodeRecoveryTest :core:nodeArchiveTest :core:peerRelayFairnessTest :core:savedSeedsTest :core:productionDifficultyTest :core:emissionScheduleTest :core:retargetExposureTest :core:peerHostTest :core:hashrateWindowTest :core:mainnetIsolationTest :core:checkpointReadbackTest :core:journalFirstPublicationTest :core:syncBatchPolicyTest :core:nativeBackendPolicyTest :core:miningShutdownTest
           gradle --no-daemon :core:installDist
           python3 tools/test-pow-release-isolation.py core/build/install/core/lib
           python3 tools/test-node-launch.py 'core/build/install/core/lib/*'
@@ -99,7 +99,8 @@ jobs:
           python3 tools/test-mainnet-genesis.py
           python3 tools/daa-vectors.py --check
           python3 tools/test-payment-request.py
-          gradle --no-daemon :core:selfTest :core:networkTest :core:workTest :core:storageUiTest :core:walletSecurityTest :core:feeConsensusTest :core:securityPerformanceTest :core:networkDifficultyTest :core:sessionNetworkTest :core:peerAuthTest :core:feeSelectionParityTest :core:routingRelayTest :core:securePeerTest :core:secureSessionLifecycleTest :core:miningDispatchTest :core:walletStorageUpgradeTest :core:miningFeeAuditTest :core:miningCacheTest :core:mobileRefreshTest :core:externalWalletTest :core:storageArchiveTest :core:forkMiningTest :core:chainIndexTest :core:chainstateDeltaTest :core:performanceNetworkTest :core:mobileExperienceTest :core:stateAuditTest :core:gpuNetworkValidationTest :core:nodeServiceTest :core:consensusIntegrityTest :core:deviceNetworkTest :core:economicSecurityTest :core:publicWalletTest :core:recoveryDurabilityTest :core:doubleSpendTest :core:upgradeProtectionTest :core:networkWalletSecurityTest :core:threatDefenseTest :core:decentralizedDiscoveryTest :core:miningLeaseTest :core:miningBudgetStopTest :core:undoScalabilityTest :core:walletApprovalTest :core:activationReviewTest :core:publicNetworkTest :core:stateCheckpointTest :core:thermalGpuTest :core:consensusActivationTest :core:forkSpoolTest :core:nearestRoutesTest :core:discoveryRoundTest :core:journalTailTest :core:nativeKernelTest :core:paymentRequestTest :core:journalRecoveryTest :core:peerScheduleTest :core:rewardAuditTest :core:miningTelemetryTest :core:storageScrubTest :core:outboundGateTest :core:undoCheckpointTest :core:seedIsolationTest :core:seedCandidatesTest :core:storagePublicationTest :core:dynamicPeerRoutesTest :core:dnsLifecycleTest :core:nodeInviteTest :core:pcMiningClientTest :core:paymentReceiptTest :core:recentBlockIndexTest :core:routeGenerationTest :core:scanDraftTest :core:secureReconnectTest :core:notificationPolicyTest :core:ledgerAuditTest :core:stateSnapshotTest :core:compactNumbersTest :core:gpuRecoveryTest :core:accountIndexTest :core:accountReplayTest :core:accountRowAuditTest :core:pinRotationTest :core:networkLinkStateTest :core:deviceMiningPolicyTest :core:gpuDispatchPlanTest :core:gpuIdleRecalibrationTest :core:canonicalWireTest :core:peerHintFairnessTest :core:vaultEnvelopeTest :core:recoveryPhraseTest :core:biometricGateTest :core:transferApprovalGateTest :core:powHardwareContractTest :core:relayPairingTest :core:relayDeadlineTest
+          gradle --no-daemon :core:chainIndexTest
+          gradle --no-daemon :core:selfTest :core:networkTest :core:workTest :core:storageUiTest :core:walletSecurityTest :core:feeConsensusTest :core:securityPerformanceTest :core:networkDifficultyTest :core:sessionNetworkTest :core:peerAuthTest :core:feeSelectionParityTest :core:routingRelayTest :core:securePeerTest :core:secureSessionLifecycleTest :core:miningDispatchTest :core:walletStorageUpgradeTest :core:miningFeeAuditTest :core:miningCacheTest :core:mobileRefreshTest :core:externalWalletTest :core:storageArchiveTest :core:forkMiningTest :core:chainstateDeltaTest :core:performanceNetworkTest :core:mobileExperienceTest :core:stateAuditTest :core:gpuNetworkValidationTest :core:nodeServiceTest :core:consensusIntegrityTest :core:deviceNetworkTest :core:economicSecurityTest :core:publicWalletTest :core:recoveryDurabilityTest :core:doubleSpendTest :core:upgradeProtectionTest :core:networkWalletSecurityTest :core:threatDefenseTest :core:decentralizedDiscoveryTest :core:miningLeaseTest :core:miningBudgetStopTest :core:undoScalabilityTest :core:walletApprovalTest :core:activationReviewTest :core:publicNetworkTest :core:stateCheckpointTest :core:thermalGpuTest :core:consensusActivationTest :core:forkSpoolTest :core:nearestRoutesTest :core:discoveryRoundTest :core:journalTailTest :core:nativeKernelTest :core:paymentRequestTest :core:journalRecoveryTest :core:peerScheduleTest :core:rewardAuditTest :core:miningTelemetryTest :core:storageScrubTest :core:outboundGateTest :core:undoCheckpointTest :core:seedIsolationTest :core:seedCandidatesTest :core:storagePublicationTest :core:dynamicPeerRoutesTest :core:dnsLifecycleTest :core:nodeInviteTest :core:pcMiningClientTest :core:paymentReceiptTest :core:recentBlockIndexTest :core:routeGenerationTest :core:scanDraftTest :core:secureReconnectTest :core:notificationPolicyTest :core:ledgerAuditTest :core:stateSnapshotTest :core:compactNumbersTest :core:gpuRecoveryTest :core:accountIndexTest :core:accountReplayTest :core:accountRowAuditTest :core:pinRotationTest :core:networkLinkStateTest :core:deviceMiningPolicyTest :core:gpuDispatchPlanTest :core:gpuIdleRecalibrationTest :core:canonicalWireTest :core:peerHintFairnessTest :core:vaultEnvelopeTest :core:recoveryPhraseTest :core:biometricGateTest :core:transferApprovalGateTest :core:powHardwareContractTest :core:relayPairingTest :core:relayDeadlineTest
           python3 tools/test-recent-index-sqlite.py
           python3 tools/test-state-snapshot-sqlite.py
           python3 tools/test-account-index-sqlite.py
@@ -146,7 +147,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK_PATH"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK_PATH" > ci-logs/apk-badging.txt
           python3 tools/verify-apk-metadata.py app/build.gradle ci-logs/apk-badging.txt
-          grep -E "^package: name='com\.takium' versionCode='138' versionName='0\.19\.63'([[:space:]]|$)" ci-logs/apk-badging.txt
+          grep -E "^package: name='com\.takium' versionCode='142' versionName='0\.19\.67'([[:space:]]|$)" ci-logs/apk-badging.txt
           grep -Fx "sdkVersion:'31'" ci-logs/apk-badging.txt
           grep -Fx "targetSdkVersion:'35'" ci-logs/apk-badging.txt
           unzip -Z1 "$APK_PATH" > ci-logs/apk-entries.txt
